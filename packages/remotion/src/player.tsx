@@ -54,9 +54,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       autoPlay={autoPlay}
       loop={loop}
       errorFallback={({ error }) => (
-        <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-900 text-zinc-300 p-6 text-center">
-          <div className="text-red-400 font-semibold mb-2">Video Preview Unavailable</div>
-          <div className="text-xs text-zinc-500 max-w-sm">{error.message}</div>
+        <div className="w-full h-full flex flex-col items-center justify-center bg-[#171514] text-[#F7F4EE] p-6 text-center">
+          <div className="text-[#C68A34] font-semibold mb-2 font-mono text-sm">Video Preview Unavailable</div>
+          <div className="text-xs text-[#7E7A74] max-w-sm font-mono">{error.message}</div>
         </div>
       )}
     />
@@ -108,9 +108,9 @@ export const SingleScenePlayer: React.FC<SingleScenePlayerProps> = ({
       autoPlay={autoPlay}
       loop={loop}
       errorFallback={({ error }) => (
-        <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-900 text-zinc-300 p-6 text-center">
-          <div className="text-red-400 font-semibold mb-2">Scene Preview Unavailable</div>
-          <div className="text-xs text-zinc-500 max-w-sm">{error.message}</div>
+        <div className="w-full h-full flex flex-col items-center justify-center bg-[#171514] text-[#F7F4EE] p-6 text-center">
+          <div className="text-[#C68A34] font-semibold mb-2 font-mono text-sm">Scene Preview Unavailable</div>
+          <div className="text-xs text-[#7E7A74] max-w-sm font-mono">{error.message}</div>
         </div>
       )}
     />
