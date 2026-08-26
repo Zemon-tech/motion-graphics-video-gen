@@ -48,8 +48,8 @@ export class JobRepository {
    * Selects and locks the next pending job skipping any locked rows.
    */
   async acquireNextPendingJob(): Promise<Job | null> {
-    const result = await sql.begin(async (trx) => {
-      const [job] = await trx<Job[]>`
+    const result = await sql.begin(async (trx: any) => {
+      const [job] = await trx`
         SELECT * FROM jobs
         WHERE status = 'pending' AND attempts < max_attempts
         ORDER BY created_at ASC

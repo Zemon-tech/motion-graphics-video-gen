@@ -1,13 +1,17 @@
 export type AspectRatio = '16:9' | '9:16';
 
 export interface RemotionTheme {
-  primaryColor: string;
-  secondaryColor: string;
-  accentColor: string;
-  backgroundColor: string;
-  cardBackgroundColor: string;
-  textColor: string;
-  textMutedColor: string;
+  primaryColor: string;        // Oxidized Copper (#2B6F6A)
+  secondaryColor: string;      // Monsoon Forest (#1D3429)
+  accentColor: string;         // Harvest Marigold (#C68A34)
+  backgroundColor: string;     // Cotton Paper (#F7F4EE) / Warm Ink (#171514)
+  cardBackgroundColor: string; // Linen (#F1EEE8)
+  borderColor: string;         // Limestone (#DDD7CE)
+  textColor: string;           // Warm Ink (#171514)
+  textMutedColor: string;      // Weathered Slate (#7E7A74)
+  sandstoneColor: string;      // Jaipur Sandstone (#A98563)
+  indigoColor: string;         // Indigo Dye (#31425E)
+  terracottaColor: string;     // Terracotta Clay (#744739)
   fontFamily: string;
   borderRadius: number;
 }

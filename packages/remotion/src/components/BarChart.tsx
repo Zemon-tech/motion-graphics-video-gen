@@ -1,7 +1,7 @@
 import React from 'react';
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { RemotionTheme, AspectRatio } from '../types';
-import { defaultTheme } from '../theme/tokens';
+import { defaultTheme, chartColors } from '../theme/tokens';
 
 export interface BarChartDataPoint {
   label: string;
@@ -80,7 +80,7 @@ export const BarChart: React.FC<BarChartProps> = ({
           });
 
           const currentHeightPercent = (item.value / computedMax) * 100 * barProgress;
-          const barColor = item.color || (idx % 2 === 0 ? currentTheme.primaryColor : currentTheme.secondaryColor);
+          const barColor = item.color || chartColors[idx % chartColors.length];
 
           return (
             <div

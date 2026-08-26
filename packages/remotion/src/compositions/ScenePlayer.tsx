@@ -82,11 +82,22 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
     }
   };
 
-  const audioSrc = scene.narrationAudioUrl
-    ? scene.narrationAudioUrl.startsWith('http')
-      ? scene.narrationAudioUrl
-      : staticFile(scene.narrationAudioUrl)
+  const hasValidAudio =
+    typeof scene.narrationAudioUrl === 'string' &&
+    scene.narrationAudioUrl.trim() !== '' &&
+    scene.narrationAudioUrl.trim() !== '/' &&
+    scene.narrationAudioUrl.trim() !== '#';
+
+  const rawAudioSrc = hasValidAudio
+    ? scene.narrationAudioUrl!.startsWith('http') || scene.narrationAudioUrl!.startsWith('data:')
+      ? scene.narrationAudioUrl!
+      : staticFile(scene.narrationAudioUrl!)
     : null;
+
+  let audioSrc = rawAudioSrc;
+  if (rawAudioSrc && (rawAudioSrc.startsWith('http://localhost:9000') || rawAudioSrc.startsWith('http://127.0.0.1:9000'))) {
+    audioSrc = `/api/media?url=${encodeURIComponent(rawAudioSrc)}`;
+  }
 
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>

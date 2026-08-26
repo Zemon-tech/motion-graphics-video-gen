@@ -24,6 +24,8 @@ def generate_function_graph_code(params: dict, duration_seconds: float = 6.0, as
 
     code = f'''from manim import *
 import numpy as np
+import math
+from math import *
 
 class GeneratedScene(Scene):
     def construct(self):
@@ -59,7 +61,12 @@ class GeneratedScene(Scene):
         # Animated Tangent Line
         x_tracker = ValueTracker({x_min + 0.5})
         tangent_dot = always_redraw(lambda: Dot(axes.c2p(x_tracker.get_value(), func(x_tracker.get_value())), color=YELLOW))
-        tangent_line = always_redraw(lambda: axes.get_tangent_line(graph, x_tracker.get_value(), length=3, color=YELLOW))
+        tangent_line = always_redraw(lambda: TangentLine(
+            graph,
+            alpha=float(np.clip((x_tracker.get_value() - ({x_min})) / max(0.001, ({x_max}) - ({x_min})), 0.01, 0.99)),
+            length=2.5,
+            color=YELLOW
+        ))
         
         self.play(FadeIn(tangent_dot), Create(tangent_line), run_time=0.8)
         self.play(x_tracker.animate.set_value({x_max - 0.5}), run_time={max(1.0, duration_seconds - 4.5)}, rate_func=smooth)

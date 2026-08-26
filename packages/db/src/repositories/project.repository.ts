@@ -63,6 +63,16 @@ export class ProjectRepository {
     return project || null;
   }
 
+  async setExportedAssetRef(id: string, assetRef: string): Promise<Project | null> {
+    const [project] = await sql<Project[]>`
+      UPDATE projects
+      SET exported_asset_ref = ${assetRef}, status = 'completed', updated_at = NOW()
+      WHERE id = ${id}
+      RETURNING *
+    `;
+    return project || null;
+  }
+
   async delete(id: string): Promise<boolean> {
     const result = await sql`
       DELETE FROM projects WHERE id = ${id}

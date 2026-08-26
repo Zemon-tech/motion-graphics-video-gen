@@ -1,11 +1,11 @@
-import dotenv from 'dotenv';
-import { AspectRatio } from '@workspace/db';
+import { AspectRatio, loadEnv, getEnv } from '@workspace/db';
 
-dotenv.config();
+loadEnv();
 
-const MANIM_WORKER_URL =
-  process.env.MANIM_WORKER_URL ||
-  `http://${process.env.UBUNTU_HOST_IP || 'localhost'}:${process.env.MANIM_WORKER_PORT || '8000'}`;
+export function getManimWorkerUrl(): string {
+  const host = getEnv('UBUNTU_HOST_IP', 'localhost');
+  return getEnv('MANIM_WORKER_URL', `http://${host}:${getEnv('MANIM_WORKER_PORT', '8000')}`);
+}
 
 export interface ManimRenderResponse {
   success: boolean;
@@ -18,10 +18,14 @@ export interface ManimRenderResponse {
 }
 
 export class ManimWorkerClient {
-  private baseUrl: string;
+  private baseUrlOverride?: string;
 
-  constructor(baseUrl = MANIM_WORKER_URL) {
-    this.baseUrl = baseUrl.replace(/\/$/, '');
+  constructor(baseUrl?: string) {
+    this.baseUrlOverride = baseUrl;
+  }
+
+  get baseUrl(): string {
+    return (this.baseUrlOverride || getManimWorkerUrl()).replace(/\/$/, '');
   }
 
   async checkHealth(): Promise<boolean> {

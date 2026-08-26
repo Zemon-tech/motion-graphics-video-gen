@@ -38,19 +38,38 @@ export class ExportRepository {
     return exp;
   }
 
-  async findById(id: string): Promise<Export | null> {
+  async updateStatus(
+    id: string,
+    data: {
+      status: 'rendering' | 'ready' | 'failed';
+      outputAssetRef?: string;
+      fileSizeBytes?: number | null;
+      durationSeconds?: number | null;
+      errorDetail?: string | null;
+    }
+  ): Promise<Export | null> {
     const [exp] = await sql<Export[]>`
-      SELECT * FROM exports WHERE id = ${id}
+      UPDATE exports
+      SET 
+        status = ${data.status},
+        output_asset_ref = COALESCE(${data.outputAssetRef || null}, output_asset_ref),
+        file_size_bytes = COALESCE(${data.fileSizeBytes || null}, file_size_bytes),
+        duration_seconds = COALESCE(${data.durationSeconds || null}, duration_seconds),
+        error_detail = ${data.errorDetail || null}
+      WHERE id = ${id}
+      RETURNING *
     `;
     return exp || null;
   }
 
-  async findByProjectId(projectId: string): Promise<Export[]> {
-    return sql<Export[]>`
+  async findLatestByProjectId(projectId: string): Promise<Export | null> {
+    const [exp] = await sql<Export[]>`
       SELECT * FROM exports
       WHERE project_id = ${projectId}
       ORDER BY created_at DESC
+      LIMIT 1
     `;
+    return exp || null;
   }
 }
 

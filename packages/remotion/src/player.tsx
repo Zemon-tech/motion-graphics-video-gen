@@ -34,6 +34,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   return (
     <Player
+      acknowledgeRemotionLicense
       component={MasterComposition as React.ComponentType<any>}
       inputProps={props}
       durationInFrames={Math.max(1, totalFrames)}
@@ -52,6 +53,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       controls
       autoPlay={autoPlay}
       loop={loop}
+      errorFallback={({ error }) => (
+        <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-900 text-zinc-300 p-6 text-center">
+          <div className="text-red-400 font-semibold mb-2">Video Preview Unavailable</div>
+          <div className="text-xs text-zinc-500 max-w-sm">{error.message}</div>
+        </div>
+      )}
     />
   );
 };
@@ -81,6 +88,7 @@ export const SingleScenePlayer: React.FC<SingleScenePlayerProps> = ({
 
   return (
     <Player
+      acknowledgeRemotionLicense
       component={ScenePlayer as React.ComponentType<any>}
       inputProps={props}
       durationInFrames={durationInFrames}
@@ -99,6 +107,12 @@ export const SingleScenePlayer: React.FC<SingleScenePlayerProps> = ({
       controls
       autoPlay={autoPlay}
       loop={loop}
+      errorFallback={({ error }) => (
+        <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-900 text-zinc-300 p-6 text-center">
+          <div className="text-red-400 font-semibold mb-2">Scene Preview Unavailable</div>
+          <div className="text-xs text-zinc-500 max-w-sm">{error.message}</div>
+        </div>
+      )}
     />
   );
 };

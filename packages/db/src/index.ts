@@ -7,3 +7,4 @@ export * from './repositories/scene.repository';
 export * from './repositories/job.repository';
 export * from './repositories/export.repository';
 export * from './migrate';
+export * from './env';

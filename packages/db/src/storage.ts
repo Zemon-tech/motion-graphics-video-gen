@@ -1,39 +1,93 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+  HeadObjectCommand,
+  CreateBucketCommand,
+  HeadBucketCommand,
+  PutBucketPolicyCommand,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import fs from 'fs';
-import dotenv from 'dotenv';
+import { loadEnv, getEnv } from './env';
 
-dotenv.config();
+loadEnv();
 
-const endpoint =
-  process.env.MINIO_ENDPOINT ||
-  `http://${process.env.UBUNTU_HOST_IP || 'localhost'}:${process.env.MINIO_PORT || '9000'}`;
+function getS3Config() {
+  const host = getEnv('UBUNTU_HOST_IP', 'localhost');
+  const endpoint = getEnv('MINIO_ENDPOINT', `http://${host}:${getEnv('MINIO_PORT', '9000')}`);
+  const accessKeyId = getEnv('MINIO_ACCESS_KEY', getEnv('MINIO_ROOT_USER', 'minioadmin'));
+  const secretAccessKey = getEnv('MINIO_SECRET_KEY', getEnv('MINIO_ROOT_PASSWORD', 'minioadmin'));
+  const bucketName = getEnv('MINIO_BUCKET', 'ai-video-gen-assets');
+  const publicUrlBase = getEnv('MINIO_PUBLIC_URL', `http://${host}:${getEnv('MINIO_PORT', '9000')}`);
 
-const accessKeyId = process.env.MINIO_ACCESS_KEY || process.env.MINIO_ROOT_USER || 'minioadmin';
-const secretAccessKey = process.env.MINIO_SECRET_KEY || process.env.MINIO_ROOT_PASSWORD || 'minioadmin';
-const bucketName = process.env.MINIO_BUCKET || 'ai-video-gen-assets';
-const publicUrlBase =
-  process.env.MINIO_PUBLIC_URL ||
-  `http://${process.env.UBUNTU_HOST_IP || 'localhost'}:${process.env.MINIO_PORT || '9000'}`;
+  return { endpoint, accessKeyId, secretAccessKey, bucketName, publicUrlBase };
+}
 
 export const s3Client = new S3Client({
-  endpoint,
+  get endpoint() {
+    return getS3Config().endpoint;
+  },
   region: 'us-east-1',
   credentials: {
-    accessKeyId,
-    secretAccessKey,
+    get accessKeyId() {
+      return getS3Config().accessKeyId;
+    },
+    get secretAccessKey() {
+      return getS3Config().secretAccessKey;
+    },
   },
   forcePathStyle: true, // Required for MinIO
 });
 
 export class StorageService {
-  private bucket: string;
+  private bucketNameOverride?: string;
+  private bucketChecked = false;
 
-  constructor(bucket = bucketName) {
-    this.bucket = bucket;
+  constructor(bucket?: string) {
+    this.bucketNameOverride = bucket;
+  }
+
+  get bucket(): string {
+    return this.bucketNameOverride || getS3Config().bucketName;
+  }
+
+  async ensureBucket(): Promise<void> {
+    if (this.bucketChecked) return;
+    try {
+      await s3Client.send(new HeadBucketCommand({ Bucket: this.bucket }));
+      this.bucketChecked = true;
+    } catch {
+      try {
+        await s3Client.send(new CreateBucketCommand({ Bucket: this.bucket }));
+        const publicPolicy = JSON.stringify({
+          Version: '2012-10-17',
+          Statement: [
+            {
+              Sid: 'PublicRead',
+              Effect: 'Allow',
+              Principal: '*',
+              Action: ['s3:GetObject'],
+              Resource: [`arn:aws:s3:::${this.bucket}/*`],
+            },
+          ],
+        });
+        await s3Client.send(
+          new PutBucketPolicyCommand({
+            Bucket: this.bucket,
+            Policy: publicPolicy,
+          })
+        ).catch(() => {});
+        this.bucketChecked = true;
+      } catch {
+        // Already exists or permission handled
+      }
+    }
   }
 
   async uploadBuffer(key: string, buffer: Buffer, contentType: string): Promise<string> {
+    await this.ensureBucket();
     await s3Client.send(
       new PutObjectCommand({
         Bucket: this.bucket,
@@ -46,6 +100,7 @@ export class StorageService {
   }
 
   async uploadFile(key: string, filePath: string, contentType: string): Promise<string> {
+    await this.ensureBucket();
     const fileStream = fs.createReadStream(filePath);
     await s3Client.send(
       new PutObjectCommand({
@@ -59,7 +114,7 @@ export class StorageService {
   }
 
   getPublicUrl(key: string): string {
-    return `${publicUrlBase}/${this.bucket}/${key}`;
+    return `${getS3Config().publicUrlBase}/${this.bucket}/${key}`;
   }
 
   async getPresignedDownloadUrl(key: string, expiresIn = 3600): Promise<string> {

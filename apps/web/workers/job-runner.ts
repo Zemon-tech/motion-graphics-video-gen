@@ -1,5 +1,6 @@
-import dotenv from 'dotenv';
 import {
+  loadEnv,
+  getEnv,
   jobRepository,
   projectRepository,
   storyboardRepository,
@@ -8,13 +9,29 @@ import {
   storage,
   Job,
 } from '@workspace/db';
-import { generateStoryboardSpec, callOpenRouterStructured } from '../lib/openrouter';
-import { generateSpeechWithTimestamps } from '../lib/elevenlabs';
-import { manimClient } from '../lib/manim-client';
+import {
+  renderMasterToMp4,
+  defaultTheme,
+  MasterCompositionProps,
+  SceneRenderItem,
+} from '@workspace/remotion';
+import fs from 'fs';
+import { generateStoryboardSpec, callOpenRouterStructured, getOpenRouterApiKey, getOpenRouterModel } from '../lib/openrouter';
+import { generateSpeechWithTimestamps, getElevenLabsApiKey } from '../lib/elevenlabs';
+import { manimClient, getManimWorkerUrl } from '../lib/manim-client';
 
-dotenv.config();
+loadEnv();
 
-console.log('🚀 AI Video Gen Background Job Worker started.');
+console.log('\n======================================================');
+console.log('🚀 AI Motion Video Generator — Background Worker');
+console.log('======================================================');
+console.log(`Database Host:     ${getEnv('UBUNTU_HOST_IP', 'localhost')}`);
+console.log(`OpenRouter Model:  ${getOpenRouterModel()}`);
+console.log(`OpenRouter API:    ${getOpenRouterApiKey() ? '✅ Configured' : '❌ MISSING (Set OPENROUTER_API_KEY in .env)'}`);
+console.log(`ElevenLabs TTS:    ${getElevenLabsApiKey() ? '✅ Configured' : '❌ MISSING (Set ELEVENLABS_API_KEY in .env)'}`);
+console.log(`Manim Worker URL:  ${getManimWorkerUrl()}`);
+console.log('======================================================\n');
+console.log('⏳ Polling PostgreSQL jobs table for pending tasks...\n');
 
 let isRunning = true;
 
@@ -193,6 +210,16 @@ Choose from:
           console.warn(`ElevenLabs TTS generation skipped or failed (${err.message}). Using fallback timestamps.`);
         }
 
+        if (!wordTimestamps || wordTimestamps.length === 0) {
+          const words = (narrationText || '').trim().split(/\s+/).filter(Boolean);
+          const perWordDuration = Math.max(0.3, durationSeconds / Math.max(1, words.length));
+          wordTimestamps = words.map((w: string, i: number) => ({
+            word: w,
+            start: Number((i * perWordDuration).toFixed(2)),
+            end: Number(((i + 1) * perWordDuration).toFixed(2)),
+          }));
+        }
+
         await sceneRepository.updateRender(renderId, {
           audioAssetRef: audioUrl || undefined,
           audioDurationSeconds: durationSeconds,
@@ -208,7 +235,8 @@ Choose from:
           });
         } else {
           // Remotion scenes render in real-time in the browser Player
-          await sceneRepository.updateRender(renderId, { status: 'ready' });
+          await sceneRepository.updateRender(renderId, { status: 'ready', approved: true });
+          await checkAndAdvanceProjectStatus(job.project_id, scene.storyboard_version_id);
         }
 
         await jobRepository.completeJob(job.id);
@@ -237,17 +265,93 @@ Choose from:
               status: 'failed',
               errorDetail: manimRes.stderr || manimRes.error || 'Manim render error',
             });
-            throw new Error(`Manim render failed: ${manimRes.stderr}`);
+            throw new Error(`Manim render failed: ${manimRes.stderr || manimRes.error}`);
           }
 
           await sceneRepository.updateRender(renderId, {
             previewAssetRef: manimRes.video_url || manimRes.local_path,
             status: 'ready',
+            approved: true,
           });
         }
 
+        await checkAndAdvanceProjectStatus(job.project_id, scene.storyboard_version_id);
         await jobRepository.completeJob(job.id);
         console.log(`[Job ${job.id}] ✅ Scene ${scene.scene_key} rendered successfully.`);
+        break;
+      }
+
+      case 'compose_master': {
+        const { projectId, exportId } = job.payload;
+        const project = await projectRepository.findById(projectId);
+        if (!project) throw new Error(`Project ${projectId} not found`);
+
+        const storyboard = await storyboardRepository.findLatestByProjectId(projectId);
+        if (!storyboard) throw new Error(`Active storyboard for project ${projectId} not found`);
+
+        const scenes = await sceneRepository.findByStoryboardVersionId(storyboard.id);
+        if (scenes.length === 0) throw new Error(`No scenes found for storyboard ${storyboard.id}`);
+
+        console.log(`[Job ${job.id}] 🎬 Assembling ${scenes.length} scenes for final Remotion master export...`);
+
+        const renders = await Promise.all(scenes.map((s) => sceneRepository.findLatestRenderBySceneId(s.id)));
+        const renderMap = new Map(renders.filter(Boolean).map((r) => [r!.scene_id, r!]));
+
+        const masterScenes: SceneRenderItem[] = scenes.map((s) => {
+          const render = renderMap.get(s.id);
+          const durationSeconds = render?.audio_duration_seconds || s.estimated_duration_seconds || 6.0;
+          const durationInFrames = Math.max(30, Math.round(durationSeconds * 30));
+
+          return {
+            id: s.id,
+            sceneKey: s.scene_key,
+            sceneType: s.scene_type,
+            componentType: (render?.recipe_or_component as any) || 'title_card',
+            params: render?.generated_code_or_params || {
+              title: s.visual_description,
+            },
+            narrationAudioUrl: render?.audio_asset_ref || undefined,
+            videoAssetUrl: render?.preview_asset_ref || undefined,
+            durationInFrames,
+            wordTimestamps: render?.word_timestamps || [],
+          };
+        });
+
+        const masterProps: MasterCompositionProps = {
+          scenes: masterScenes,
+          aspectRatio: project.aspect_ratio,
+          theme: defaultTheme,
+          showCaptions: true,
+        };
+
+        let lastLoggedProgress = 0;
+        const renderResult = await renderMasterToMp4(masterProps, (progress) => {
+          const percent = Math.round(progress * 100);
+          if (percent >= lastLoggedProgress + 20 || percent === 100) {
+            console.log(`[Job ${job.id}] 📹 Rendering Master MP4: ${percent}%`);
+            lastLoggedProgress = percent;
+          }
+        });
+
+        console.log(`[Job ${job.id}] ☁️ Uploading exported video to MinIO storage...`);
+        const s3Key = `exports/project_${projectId}_${Date.now()}.mp4`;
+        const exportUrl = await storage.uploadFile(s3Key, renderResult.outputPath, 'video/mp4');
+
+        // Clean up temp file
+        fs.unlinkSync(renderResult.outputPath);
+
+        if (exportId) {
+          await exportRepository.updateStatus(exportId, {
+            status: 'ready',
+            outputAssetRef: exportUrl,
+            fileSizeBytes: renderResult.fileSizeBytes,
+            durationSeconds: renderResult.durationSeconds,
+          });
+        }
+
+        await projectRepository.setExportedAssetRef(projectId, exportUrl);
+        await jobRepository.completeJob(job.id, exportUrl);
+        console.log(`[Job ${job.id}] 🎉 Master Video successfully exported! URL: ${exportUrl}`);
         break;
       }
 
@@ -256,8 +360,41 @@ Choose from:
         await jobRepository.completeJob(job.id);
     }
   } catch (error: any) {
-    console.error(`[Job ${job.id}] ❌ Error processing job:`, error);
-    await jobRepository.failJob(job.id, error?.message || 'Job execution failed');
+    const errorMsg = error?.message || 'Job execution failed';
+    console.error(`[Job ${job.id}] ❌ Error processing job:`, errorMsg);
+    await jobRepository.failJob(job.id, errorMsg);
+
+    if (job.payload?.exportId) {
+      await exportRepository.updateStatus(job.payload.exportId, {
+        status: 'failed',
+        errorDetail: errorMsg,
+      }).catch(() => {});
+    }
+
+    if (job.project_id && (job.job_type === 'plan_storyboard' || job.job_type === 'compose_master')) {
+      await projectRepository.updateStatus(job.project_id, 'failed').catch(() => {});
+    }
+  }
+}
+
+async function checkAndAdvanceProjectStatus(
+  projectId?: string | null,
+  storyboardVersionId?: string | null
+) {
+  if (!projectId || !storyboardVersionId) return;
+  try {
+    const scenes = await sceneRepository.findByStoryboardVersionId(storyboardVersionId);
+    if (scenes.length === 0) return;
+
+    const renders = await Promise.all(scenes.map((s) => sceneRepository.findLatestRenderBySceneId(s.id)));
+    const allReady = renders.every((r) => r && r.status === 'ready');
+
+    if (allReady) {
+      await projectRepository.updateStatus(projectId, 'scenes_ready');
+      console.log(`[Project ${projectId}] 🎬 All ${scenes.length} scenes rendered and ready! Status updated to 'scenes_ready'.`);
+    }
+  } catch (err) {
+    console.warn(`Could not update project status for ${projectId}:`, err);
   }
 }
 

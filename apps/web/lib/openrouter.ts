@@ -1,10 +1,14 @@
-import dotenv from 'dotenv';
-import { StoryboardSpec, AspectRatio } from '@workspace/db';
+import { StoryboardSpec, AspectRatio, loadEnv, getEnv } from '@workspace/db';
 
-dotenv.config();
+loadEnv();
 
-const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || '';
-const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || 'qwen/qwen3.7-flash';
+export function getOpenRouterApiKey(): string {
+  return getEnv('OPENROUTER_API_KEY');
+}
+
+export function getOpenRouterModel(): string {
+  return getEnv('OPENROUTER_MODEL', 'qwen/qwen3.7-flash');
+}
 
 export interface OpenRouterResponse<T> {
   success: boolean;
@@ -17,12 +21,15 @@ export async function callOpenRouterStructured<T>(
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
   schemaName: string,
   schema: Record<string, any>,
-  model = OPENROUTER_MODEL
+  modelOverride?: string
 ): Promise<OpenRouterResponse<T>> {
-  if (!OPENROUTER_API_KEY) {
+  const apiKey = getOpenRouterApiKey();
+  const model = modelOverride || getOpenRouterModel();
+
+  if (!apiKey) {
     return {
       success: false,
-      error: 'OPENROUTER_API_KEY is not configured in environment variables',
+      error: 'OPENROUTER_API_KEY is not configured in .env. Please set OPENROUTER_API_KEY in the root .env file.',
     };
   }
 
@@ -31,7 +38,7 @@ export async function callOpenRouterStructured<T>(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${OPENROUTER_API_KEY}`,
+        Authorization: `Bearer ${apiKey}`,
         'HTTP-Referer': 'http://localhost:3000',
         'X-Title': 'AI Motion Video Generator',
       },
@@ -51,9 +58,15 @@ export async function callOpenRouterStructured<T>(
 
     if (!response.ok) {
       const errorText = await response.text();
+      let parsedError = errorText;
+      try {
+        const errorJson = JSON.parse(errorText);
+        parsedError = errorJson.error?.message || errorJson.message || errorText;
+      } catch {}
+
       return {
         success: false,
-        error: `OpenRouter API error (${response.status}): ${errorText}`,
+        error: `OpenRouter API returned ${response.status} (${model}): ${parsedError}`,
       };
     }
 

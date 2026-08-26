@@ -57,9 +57,9 @@ export const Captions: React.FC<CaptionsProps> = ({
     >
       <div
         style={{
-          backgroundColor: 'rgba(9, 9, 11, 0.85)',
-          backdropFilter: 'blur(8px)',
-          border: '1px solid rgba(255, 255, 255, 0.1)',
+          backgroundColor: 'rgba(23, 21, 20, 0.88)',
+          backdropFilter: 'blur(10px)',
+          border: `1px solid ${currentTheme.borderColor}55`,
           borderRadius: '16px',
           padding: isPortrait ? '16px 28px' : '14px 32px',
           display: 'flex',
@@ -67,6 +67,7 @@ export const Captions: React.FC<CaptionsProps> = ({
           justifyContent: 'center',
           gap: isPortrait ? '10px' : '12px',
           maxWidth: isPortrait ? '90%' : '800px',
+          boxShadow: '0 8px 32px rgba(23, 21, 20, 0.3)',
         }}
       >
         {visibleWords.map((item, idx) => {
@@ -79,10 +80,10 @@ export const Captions: React.FC<CaptionsProps> = ({
               style={{
                 fontSize: isPortrait ? '30px' : '34px',
                 fontWeight: isActive ? 800 : 500,
-                color: isActive ? currentTheme.accentColor : currentTheme.textColor,
+                color: isActive ? currentTheme.accentColor : '#F7F4EE',
                 transform: isActive ? 'scale(1.1)' : 'scale(1)',
                 transition: 'all 0.1s ease-out',
-                textShadow: isActive ? `0 0 16px ${currentTheme.accentColor}aa` : 'none',
+                textShadow: isActive ? `0 0 16px ${currentTheme.accentColor}cc` : 'none',
               }}
             >
               {item.word}

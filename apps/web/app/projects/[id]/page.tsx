@@ -64,6 +64,20 @@ interface ProjectDetail {
   aspect_ratio: '16:9' | '9:16';
   target_duration_seconds: number;
   status: string;
+  exported_asset_ref?: string | null;
+  created_at: string;
+}
+
+interface ExportRecord {
+  id: string;
+  project_id: string;
+  output_asset_ref: string;
+  resolution: string;
+  aspect_ratio: string;
+  file_size_bytes: number | null;
+  duration_seconds: number | null;
+  status: 'rendering' | 'ready' | 'failed';
+  error_detail: string | null;
   created_at: string;
 }
 
@@ -79,6 +93,9 @@ export default function ProjectStudioPage({
   const [scenes, setScenes] = useState<SceneItem[]>([]);
   const [renders, setRenders] = useState<SceneRenderRecord[]>([]);
   const [storyboard, setStoryboard] = useState<any>(null);
+  const [jobs, setJobs] = useState<any[]>([]);
+  const [latestExport, setLatestExport] = useState<ExportRecord | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeCheckpoint, setActiveCheckpoint] = useState<1 | 2 | 3>(1);
 
@@ -91,6 +108,8 @@ export default function ProjectStudioPage({
   const [regenerateFeedback, setRegenerateFeedback] = useState('');
   const [isRegeneratingScene, setIsRegeneratingScene] = useState(false);
 
+  const [isRetrying, setIsRetrying] = useState(false);
+
   // Fetch project state
   const fetchProjectData = async () => {
     try {
@@ -102,11 +121,16 @@ export default function ProjectStudioPage({
         setScenes(data.scenes || []);
         setEditableScenes(data.scenes || []);
         setRenders(data.renders || []);
+        setJobs(data.jobs || []);
 
-        // Auto select checkpoint based on status
+        // Auto advance checkpoints as generation progresses
         if (data.project.status === 'completed' || data.project.status === 'scenes_ready') {
           setActiveCheckpoint(3);
-        } else if (data.renders?.length > 0) {
+        } else if (
+          data.project.status === 'storyboard_ready' ||
+          data.project.status === 'rendering_scenes' ||
+          (data.renders && data.renders.length > 0)
+        ) {
           setActiveCheckpoint(2);
         }
 
@@ -121,9 +145,65 @@ export default function ProjectStudioPage({
     }
   };
 
+  const fetchExportStatus = async () => {
+    try {
+      const res = await fetch(`/api/projects/${projectId}/export`);
+      const data = await res.json();
+      if (data.export) {
+        setLatestExport(data.export);
+        if (data.export.status === 'ready' || data.export.status === 'failed') {
+          setIsExporting(false);
+        }
+      }
+    } catch (err) {
+      console.warn('Could not fetch export status:', err);
+    }
+  };
+
+  const handleTriggerExport = async () => {
+    setIsExporting(true);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/export`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchExportStatus();
+        await fetchProjectData();
+      } else {
+        alert(data.error || 'Failed to trigger video export');
+        setIsExporting(false);
+      }
+    } catch {
+      alert('Error triggering video export');
+      setIsExporting(false);
+    }
+  };
+
+  const handleRetryProject = async () => {
+    setIsRetrying(true);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/retry`, { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        await fetchProjectData();
+      } else {
+        alert(data.error || 'Failed to retry');
+      }
+    } catch {
+      alert('Error triggering retry');
+    } finally {
+      setIsRetrying(false);
+    }
+  };
+
   useEffect(() => {
     fetchProjectData();
-    const interval = setInterval(fetchProjectData, 3500);
+    fetchExportStatus();
+    const interval = setInterval(() => {
+      fetchProjectData();
+      fetchExportStatus();
+    }, 3500);
     return () => clearInterval(interval);
   }, [projectId]);
 
@@ -303,7 +383,42 @@ export default function ProjectStudioPage({
       </header>
 
       {/* Main Studio Body */}
-      <main className="flex-1 p-6 max-w-7xl mx-auto w-full">
+      <main className="flex-1 p-6 max-w-7xl mx-auto w-full space-y-6">
+        {/* Error Alert Banner */}
+        {(project.status === 'failed' || jobs.some((j) => j.status === 'failed')) && (
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 text-red-400">
+              <AlertCircle className="w-5 h-5 shrink-0" />
+              <div>
+                <span className="font-semibold text-sm block">Generation Issue Encountered</span>
+                <span className="text-xs text-red-300/80">
+                  {jobs.find((j) => j.status === 'failed')?.error || 'A task failed during processing. Check worker logs or retry below.'}
+                </span>
+              </div>
+            </div>
+            <Button
+              onClick={handleRetryProject}
+              disabled={isRetrying}
+              className="bg-red-600 hover:bg-red-500 text-white text-xs font-semibold px-4 py-2 rounded-lg flex items-center gap-1.5 shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRetrying ? 'animate-spin' : ''}`} />
+              <span>Retry Generation</span>
+            </Button>
+          </div>
+        )}
+
+        {/* Storyboard In-Progress Banner */}
+        {scenes.length === 0 && project.status !== 'failed' && (
+          <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-6 text-center space-y-3">
+            <RefreshCw className="w-6 h-6 animate-spin mx-auto text-blue-400" />
+            <h3 className="font-bold text-sm text-zinc-200">
+              AI Storyboard Planner Working...
+            </h3>
+            <p className="text-xs text-zinc-400 max-w-md mx-auto">
+              OpenRouter is currently breaking down your prompt into scene-by-scene visual instructions and narration scripts.
+            </p>
+          </div>
+        )}
         {/* ========================================================================= */}
         {/* CHECKPOINT 1: STORYBOARD EDITOR */}
         {/* ========================================================================= */}
@@ -575,13 +690,50 @@ export default function ProjectStudioPage({
               </div>
 
               <div className="flex items-center gap-3">
-                <Button
-                  onClick={() => alert('Exporting final 1080p MP4 via Remotion Renderer...')}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-5 py-2.5 rounded-xl shadow-lg shadow-emerald-500/20 flex items-center gap-2 text-sm"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Export Final MP4</span>
-                </Button>
+                {isExporting || latestExport?.status === 'rendering' ? (
+                  <Button
+                    disabled
+                    className="bg-zinc-800 text-zinc-300 font-semibold px-5 py-2.5 rounded-xl flex items-center gap-2 text-sm cursor-wait"
+                  >
+                    <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" />
+                    <span>Rendering Master 1080p MP4...</span>
+                  </Button>
+                ) : latestExport?.status === 'ready' || project?.exported_asset_ref ? (
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={latestExport?.output_asset_ref || project?.exported_asset_ref || '#'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      download={`video_${project?.id}.mp4`}
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-5 py-2.5 rounded-xl shadow-lg shadow-emerald-500/20 flex items-center gap-2 text-sm transition-all"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>
+                        Download MP4 Video{' '}
+                        {latestExport?.file_size_bytes
+                          ? `(${(latestExport.file_size_bytes / (1024 * 1024)).toFixed(1)} MB)`
+                          : '(1080p)'}
+                      </span>
+                    </a>
+                    <Button
+                      onClick={handleTriggerExport}
+                      disabled={isExporting}
+                      className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs px-3 py-2.5 rounded-xl flex items-center gap-1.5"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isExporting ? 'animate-spin' : ''}`} />
+                      <span>Re-Export</span>
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    onClick={handleTriggerExport}
+                    disabled={isExporting}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-5 py-2.5 rounded-xl shadow-lg shadow-emerald-500/20 flex items-center gap-2 text-sm"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Export Final MP4</span>
+                  </Button>
+                )}
               </div>
             </div>
 

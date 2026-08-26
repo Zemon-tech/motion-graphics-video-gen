@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@remotion/bundler": "^4.0.280",
+    "@remotion/google-fonts": "^4.0.517",
     "@remotion/media-parser": "^4.0.280",
     "@remotion/player": "^4.0.280",
     "@remotion/renderer": "^4.0.280",

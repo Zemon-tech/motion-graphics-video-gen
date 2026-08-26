@@ -1,10 +1,14 @@
-import dotenv from 'dotenv';
-import { WordTimestamp } from '@workspace/db';
+import { WordTimestamp, loadEnv, getEnv } from '@workspace/db';
 
-dotenv.config();
+loadEnv();
 
-const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY || '';
-const DEFAULT_VOICE_ID = process.env.ELEVENLABS_VOICE_ID || '21m00Tcm4TlvDq8ikWAM'; // Rachel
+export function getElevenLabsApiKey(): string {
+  return getEnv('ELEVENLABS_API_KEY');
+}
+
+export function getElevenLabsVoiceId(): string {
+  return getEnv('ELEVENLABS_VOICE_ID', '21m00Tcm4TlvDq8ikWAM'); // Rachel
+}
 
 export interface TTSResult {
   audioBuffer: Buffer;
@@ -67,17 +71,20 @@ export function parseAlignmentToWordTimestamps(alignment: {
 
 export async function generateSpeechWithTimestamps(
   text: string,
-  voiceId = DEFAULT_VOICE_ID
+  voiceIdOverride?: string
 ): Promise<TTSResult> {
-  if (!ELEVENLABS_API_KEY) {
-    throw new Error('ELEVENLABS_API_KEY is not set in environment variables');
+  const apiKey = getElevenLabsApiKey();
+  const voiceId = voiceIdOverride || getElevenLabsVoiceId();
+
+  if (!apiKey) {
+    throw new Error('ELEVENLABS_API_KEY is not set in .env file at monorepo root');
   }
 
   const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/with-timestamps`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'xi-api-key': ELEVENLABS_API_KEY,
+      'xi-api-key': apiKey,
     },
     body: JSON.stringify({
       text,

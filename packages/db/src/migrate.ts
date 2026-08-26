@@ -20,10 +20,10 @@ export async function runMigrations() {
     `;
 
     // 2. Fetch applied migrations
-    const appliedRows = await sql<{ migration_name: string }[]>`
+    const appliedRows = await sql`
       SELECT migration_name FROM schema_migrations ORDER BY id ASC
     `;
-    const appliedSet = new Set(appliedRows.map((r) => r.migration_name));
+    const appliedSet = new Set((appliedRows as any[]).map((r: any) => r.migration_name));
 
     // 3. Read migration files
     const migrationsDir = path.resolve(__dirname, '../migrations');
@@ -48,7 +48,7 @@ export async function runMigrations() {
       const filePath = path.join(migrationsDir, file);
       const sqlContent = fs.readFileSync(filePath, 'utf-8');
 
-      await sql.begin(async (trx) => {
+      await sql.begin(async (trx: any) => {
         await trx.unsafe(sqlContent);
         await trx`
           INSERT INTO schema_migrations (migration_name)

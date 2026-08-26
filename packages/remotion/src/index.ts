@@ -9,3 +9,5 @@ export * from './components/Captions';
 export * from './compositions/ScenePlayer';
 export * from './compositions/MasterComposition';
 export * from './player';
+export * from './Root';
+export * from './renderer';
