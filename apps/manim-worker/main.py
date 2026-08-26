@@ -1,5 +1,6 @@
 import os
 import sys
+import re
 import uuid
 import shutil
 import tempfile
@@ -119,13 +120,19 @@ def execute_manim_render(
     elif quality == "m":
         resolution_arg = "1280,720" if aspect_ratio == "16:9" else "720,1280"
 
+    # Auto-detect Scene class name if GeneratedScene is not present or custom class is defined
+    target_class = scene_class
+    match = re.search(r"class\s+([A-Za-z0-9_]+)\s*\(\s*(?:Scene|ThreeDScene|MovingCameraScene|VectorScene|LinearTransformationScene|SpecialThreeDScene)\s*\)", code_content)
+    if match:
+        target_class = match.group(1)
+
     cmd = [
         "manim",
         f"-q{quality}",
         f"-r", resolution_arg,
         "--media_dir", temp_dir,
         script_path,
-        scene_class,
+        target_class,
     ]
 
     try:

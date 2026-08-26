@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Video, staticFile } from 'remotion';
+import { Video } from 'remotion';
 import { RemotionTheme, AspectRatio } from '../types';
 import { defaultTheme } from '../theme/tokens';
+import { resolveMediaUrl } from '../utils/media-url';
 
 export interface ManimClipProps {
   videoUrl: string;
@@ -65,13 +66,7 @@ export const ManimClip: React.FC<ManimClipProps> = ({
     );
   }
 
-  // Resolve URL: if external http(s) URL (like MinIO on port 9000), route through Next.js proxy for CORS & range requests
-  let resolvedSrc = videoUrl;
-  if (videoUrl.startsWith('http://localhost:9000') || videoUrl.startsWith('http://127.0.0.1:9000')) {
-    resolvedSrc = `/api/media?url=${encodeURIComponent(videoUrl)}`;
-  } else if (!videoUrl.startsWith('http') && !videoUrl.startsWith('/')) {
-    resolvedSrc = staticFile(videoUrl);
-  }
+  const resolvedSrc = resolveMediaUrl(videoUrl);
 
   return (
     <div

@@ -1,4 +1,5 @@
 import {
+  sql,
   loadEnv,
   getEnv,
   jobRepository,
@@ -10,15 +11,16 @@ import {
   Job,
 } from '@workspace/db';
 import {
-  renderMasterToMp4,
   defaultTheme,
   MasterCompositionProps,
   SceneRenderItem,
 } from '@workspace/remotion';
+import { renderMasterToMp4 } from '@workspace/remotion/renderer';
 import fs from 'fs';
 import { generateStoryboardSpec, callOpenRouterStructured, getOpenRouterApiKey, getOpenRouterModel } from '../lib/openrouter';
 import { generateSpeechWithTimestamps, getElevenLabsApiKey } from '../lib/elevenlabs';
 import { manimClient, getManimWorkerUrl } from '../lib/manim-client';
+import { generateManimPythonCode, renderManimWithSelfCorrection } from '../lib/manim-generator';
 
 loadEnv();
 
@@ -111,23 +113,36 @@ async function processJob(job: Job) {
         let generatedCodeOrParams: Record<string, any> = {};
 
         if (scene.scene_type === 'remotion') {
-          // LLM selection of Remotion component
-          const prompt = `You are a motion graphics director. Choose the best Remotion component for this scene:
+          // LLM selection of Remotion component from the expanded catalog
+          const prompt = `You are a motion graphics director. Choose the best Remotion React component and customize its parameters for this scene:
 Description: "${scene.visual_description}"
 Narration: "${scene.narration_text}"
 
 Choose from:
-- title_card (title, subtitle, badge)
-- stat_counter (label, value, prefix, suffix, subtext)
-- bar_chart (title, data: [{label, value, color}])
-- kinetic_text (heading, points: string[])`;
+1. title_card: { title: string, subtitle?: string, badge?: string }
+2. stat_counter: { label: string, value: number, prefix?: string, suffix?: string, subtext?: string }
+3. bar_chart: { title: string, data: Array<{ label: string, value: number, color?: string }>, maxValue?: number }
+4. kinetic_text: { heading: string, points: string[] }
+5. split_comparison: { heading?: string, leftTitle: string, leftBadge?: string, leftPoints: string[], rightTitle: string, rightBadge?: string, rightPoints: string[] }
+6. code_window: { title?: string, language?: string, code: string, highlightLines?: number[], caption?: string }
+7. progress_radial: { label: string, targetPercent: number, subtext?: string, metricPrefix?: string, metricSuffix?: string }
+8. feature_grid: { title?: string, subtitle?: string, items: Array<{ title: string, description: string, badge?: string }> }`;
 
           const remotionSchema = {
             type: 'object',
             properties: {
               component: {
                 type: 'string',
-                enum: ['title_card', 'stat_counter', 'bar_chart', 'kinetic_text'],
+                enum: [
+                  'title_card',
+                  'stat_counter',
+                  'bar_chart',
+                  'kinetic_text',
+                  'split_comparison',
+                  'code_window',
+                  'progress_radial',
+                  'feature_grid',
+                ],
               },
               params: { type: 'object', additionalProperties: true },
             },
@@ -151,15 +166,31 @@ Choose from:
             };
           }
         } else {
-          // Manim Scene
-          recipeOrComponent = 'function_graph';
-          generatedCodeOrParams = {
-            title: scene.visual_description.slice(0, 40),
-            function: 'x**2 - 2',
-            x_min: -3,
-            x_max: 3,
-            show_tangent: true,
-          };
+          // Dynamic Manim Python code generation
+          console.log(`[Job ${job.id}] 🧠 Generating custom Manim Python code for scene ${scene.scene_key}...`);
+          try {
+            const pythonCode = await generateManimPythonCode(
+              scene.visual_description,
+              scene.narration_text,
+              scene.estimated_duration_seconds || 6.0,
+              project.aspect_ratio
+            );
+            recipeOrComponent = 'manim_code';
+            generatedCodeOrParams = {
+              python_code: pythonCode,
+              title: scene.visual_description.slice(0, 50),
+            };
+          } catch (err: any) {
+            console.warn(`[Job ${job.id}] Manim code generation fallback:`, err.message);
+            recipeOrComponent = 'function_graph';
+            generatedCodeOrParams = {
+              title: scene.visual_description.slice(0, 40),
+              function: 'x**2 - 2',
+              x_min: -3,
+              x_max: 3,
+              show_tangent: true,
+            };
+          }
         }
 
         const render = await sceneRepository.createRender({
@@ -253,12 +284,24 @@ Choose from:
         if (!scene || !render) throw new Error(`Scene or render not found for ${sceneId}`);
 
         if (scene.scene_type === 'manim') {
-          const manimRes = await manimClient.renderRecipe(
-            render.recipe_or_component || 'function_graph',
-            render.generated_code_or_params,
-            durationSeconds || 6.0,
-            project?.aspect_ratio || '16:9'
-          );
+          console.log(`[Job ${job.id}] 📐 Rendering Manim animation for scene ${scene.scene_key}...`);
+          let manimRes;
+
+          if (render.recipe_or_component === 'manim_code' && render.generated_code_or_params?.python_code) {
+            manimRes = await renderManimWithSelfCorrection(
+              render.generated_code_or_params.python_code,
+              scene.visual_description,
+              durationSeconds || 6.0,
+              project?.aspect_ratio || '16:9'
+            );
+          } else {
+            manimRes = await manimClient.renderRecipe(
+              render.recipe_or_component || 'function_graph',
+              render.generated_code_or_params,
+              durationSeconds || 6.0,
+              project?.aspect_ratio || '16:9'
+            );
+          }
 
           if (!manimRes.success) {
             await sceneRepository.updateRender(renderId, {
@@ -293,29 +336,43 @@ Choose from:
         if (scenes.length === 0) throw new Error(`No scenes found for storyboard ${storyboard.id}`);
 
         console.log(`[Job ${job.id}] 🎬 Assembling ${scenes.length} scenes for final Remotion master export...`);
+        await storage.ensureBucket();
 
         const renders = await Promise.all(scenes.map((s) => sceneRepository.findLatestRenderBySceneId(s.id)));
         const renderMap = new Map(renders.filter(Boolean).map((r) => [r!.scene_id, r!]));
 
-        const masterScenes: SceneRenderItem[] = scenes.map((s) => {
-          const render = renderMap.get(s.id);
-          const durationSeconds = render?.audio_duration_seconds || s.estimated_duration_seconds || 6.0;
-          const durationInFrames = Math.max(30, Math.round(durationSeconds * 30));
+        const masterScenes: SceneRenderItem[] = await Promise.all(
+          scenes.map(async (s) => {
+            const render = renderMap.get(s.id);
+            const durationSeconds = render?.audio_duration_seconds || s.estimated_duration_seconds || 6.0;
+            const durationInFrames = Math.max(30, Math.round(durationSeconds * 30));
 
-          return {
-            id: s.id,
-            sceneKey: s.scene_key,
-            sceneType: s.scene_type,
-            componentType: (render?.recipe_or_component as any) || 'title_card',
-            params: render?.generated_code_or_params || {
-              title: s.visual_description,
-            },
-            narrationAudioUrl: render?.audio_asset_ref || undefined,
-            videoAssetUrl: render?.preview_asset_ref || undefined,
-            durationInFrames,
-            wordTimestamps: render?.word_timestamps || [],
-          };
-        });
+            // Generate signed URLs so Remotion renderer can download without 403 Forbidden
+            let narrationAudioUrl = render?.audio_asset_ref || undefined;
+            if (narrationAudioUrl && (narrationAudioUrl.startsWith('http') || narrationAudioUrl.includes('/'))) {
+              narrationAudioUrl = await storage.getSignedDownloadUrl(narrationAudioUrl);
+            }
+
+            let videoAssetUrl = render?.preview_asset_ref || undefined;
+            if (videoAssetUrl && (videoAssetUrl.startsWith('http') || videoAssetUrl.includes('/'))) {
+              videoAssetUrl = await storage.getSignedDownloadUrl(videoAssetUrl);
+            }
+
+            return {
+              id: s.id,
+              sceneKey: s.scene_key,
+              sceneType: s.scene_type,
+              componentType: s.scene_type === 'manim' ? 'manim_clip' : ((render?.recipe_or_component as any) || 'title_card'),
+              params: render?.generated_code_or_params || {
+                title: s.visual_description,
+              },
+              narrationAudioUrl,
+              videoAssetUrl,
+              durationInFrames,
+              wordTimestamps: render?.word_timestamps || [],
+            };
+          })
+        );
 
         const masterProps: MasterCompositionProps = {
           scenes: masterScenes,
@@ -398,7 +455,34 @@ async function checkAndAdvanceProjectStatus(
   }
 }
 
+async function cleanupStaleJobs() {
+  try {
+    const stale = await sql`
+      UPDATE jobs
+      SET status = 'failed', error = 'Interrupted on worker restart', updated_at = NOW()
+      WHERE status = 'processing'
+      RETURNING id
+    `;
+    if (stale.length > 0) {
+      console.log(`[Worker Startup] 🛑 Cleared ${stale.length} in-flight job(s) from previous run.`);
+    }
+
+    const staleExports = await sql`
+      UPDATE exports
+      SET status = 'failed', error_detail = 'Export interrupted by worker restart'
+      WHERE status = 'rendering'
+      RETURNING id
+    `;
+    if (staleExports.length > 0) {
+      console.log(`[Worker Startup] 🔄 Cleaned up ${staleExports.length} stale export(s) left in 'rendering' state.`);
+    }
+  } catch (err) {
+    console.warn('[Worker Startup] Could not cleanup stale jobs/exports:', err);
+  }
+}
+
 async function startWorkerLoop() {
+  await cleanupStaleJobs();
   while (isRunning) {
     try {
       const job = await jobRepository.acquireNextPendingJob();
@@ -414,6 +498,14 @@ async function startWorkerLoop() {
     }
   }
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[Worker] ⚠️ Unhandled Rejection:', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[Worker] ⚠️ Uncaught Exception:', err);
+});
 
 startWorkerLoop().catch((err) => {
   console.error('Fatal worker error:', err);

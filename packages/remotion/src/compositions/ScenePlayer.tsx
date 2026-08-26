@@ -1,11 +1,16 @@
 import React from 'react';
-import { Audio, staticFile } from 'remotion';
+import { Audio } from 'remotion';
 import { ScenePlayerProps } from '../types';
 import { defaultTheme } from '../theme/tokens';
+import { resolveMediaUrl } from '../utils/media-url';
 import { TitleCard } from '../components/TitleCard';
 import { StatCounter } from '../components/StatCounter';
 import { BarChart } from '../components/BarChart';
 import { KineticText } from '../components/KineticText';
+import { SplitComparison } from '../components/SplitComparison';
+import { CodeWindow } from '../components/CodeWindow';
+import { ProgressRadial } from '../components/ProgressRadial';
+import { FeatureGrid } from '../components/FeatureGrid';
 import { ManimClip } from '../components/ManimClip';
 import { Captions } from '../components/Captions';
 
@@ -43,7 +48,7 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
         return (
           <StatCounter
             label={scene.params.label || 'Metric'}
-            targetValue={scene.params.value || 100}
+            targetValue={scene.params.value ?? 100}
             prefix={scene.params.prefix}
             suffix={scene.params.suffix}
             subtext={scene.params.subtext}
@@ -70,6 +75,54 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
             theme={currentTheme}
           />
         );
+      case 'split_comparison':
+        return (
+          <SplitComparison
+            heading={scene.params.heading}
+            leftTitle={scene.params.leftTitle || 'Before'}
+            leftBadge={scene.params.leftBadge}
+            leftPoints={scene.params.leftPoints || []}
+            rightTitle={scene.params.rightTitle || 'After'}
+            rightBadge={scene.params.rightBadge}
+            rightPoints={scene.params.rightPoints || []}
+            aspectRatio={aspectRatio}
+            theme={currentTheme}
+          />
+        );
+      case 'code_window':
+        return (
+          <CodeWindow
+            title={scene.params.title}
+            language={scene.params.language}
+            code={scene.params.code || '# code snippet'}
+            highlightLines={scene.params.highlightLines}
+            caption={scene.params.caption}
+            aspectRatio={aspectRatio}
+            theme={currentTheme}
+          />
+        );
+      case 'progress_radial':
+        return (
+          <ProgressRadial
+            label={scene.params.label || 'Progress'}
+            targetPercent={scene.params.targetPercent ?? 90}
+            subtext={scene.params.subtext}
+            metricPrefix={scene.params.metricPrefix}
+            metricSuffix={scene.params.metricSuffix}
+            aspectRatio={aspectRatio}
+            theme={currentTheme}
+          />
+        );
+      case 'feature_grid':
+        return (
+          <FeatureGrid
+            title={scene.params.title}
+            subtitle={scene.params.subtitle}
+            items={scene.params.items || []}
+            aspectRatio={aspectRatio}
+            theme={currentTheme}
+          />
+        );
       default:
         return (
           <TitleCard
@@ -82,29 +135,14 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
     }
   };
 
-  const hasValidAudio =
-    typeof scene.narrationAudioUrl === 'string' &&
-    scene.narrationAudioUrl.trim() !== '' &&
-    scene.narrationAudioUrl.trim() !== '/' &&
-    scene.narrationAudioUrl.trim() !== '#';
-
-  const rawAudioSrc = hasValidAudio
-    ? scene.narrationAudioUrl!.startsWith('http') || scene.narrationAudioUrl!.startsWith('data:')
-      ? scene.narrationAudioUrl!
-      : staticFile(scene.narrationAudioUrl!)
-    : null;
-
-  let audioSrc = rawAudioSrc;
-  if (rawAudioSrc && (rawAudioSrc.startsWith('http://localhost:9000') || rawAudioSrc.startsWith('http://127.0.0.1:9000'))) {
-    audioSrc = `/api/media?url=${encodeURIComponent(rawAudioSrc)}`;
-  }
+  const audioSrc = resolveMediaUrl(scene.narrationAudioUrl);
 
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>
       {renderVisual()}
 
       {/* Synchronized Narration Audio */}
-      {audioSrc && <Audio src={audioSrc} />}
+      {audioSrc ? <Audio src={audioSrc} /> : null}
 
       {/* Captions Overlay */}
       {scene.wordTimestamps && scene.wordTimestamps.length > 0 && (

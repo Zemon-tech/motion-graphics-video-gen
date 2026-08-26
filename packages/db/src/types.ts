@@ -31,6 +31,7 @@ export interface Project {
   target_duration_seconds: number;
   status: ProjectStatus;
   current_storyboard_version_id: string | null;
+  exported_asset_ref?: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -120,5 +121,6 @@ export interface Export {
   file_size_bytes: number | null;
   duration_seconds: number | null;
   status: 'rendering' | 'ready' | 'failed';
+  error_detail?: string | null;
   created_at: Date;
 }

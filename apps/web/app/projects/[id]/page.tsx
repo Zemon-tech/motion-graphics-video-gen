@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, use } from 'react';
+import React, { useState, useEffect, useRef, use } from 'react';
 import Link from 'next/link';
 import { Button } from '@workspace/ui/components/button';
 import {
@@ -109,6 +109,7 @@ export default function ProjectStudioPage({
   const [isRegeneratingScene, setIsRegeneratingScene] = useState(false);
 
   const [isRetrying, setIsRetrying] = useState(false);
+  const hasInitializedCheckpoint = useRef(false);
 
   // Fetch project state
   const fetchProjectData = async () => {
@@ -119,24 +120,31 @@ export default function ProjectStudioPage({
         setProject(data.project);
         setStoryboard(data.storyboard);
         setScenes(data.scenes || []);
-        setEditableScenes(data.scenes || []);
+        setEditableScenes((prev) => (prev.length === 0 ? (data.scenes || []) : prev));
         setRenders(data.renders || []);
         setJobs(data.jobs || []);
 
-        // Auto advance checkpoints as generation progresses
-        if (data.project.status === 'completed' || data.project.status === 'scenes_ready') {
-          setActiveCheckpoint(3);
-        } else if (
-          data.project.status === 'storyboard_ready' ||
-          data.project.status === 'rendering_scenes' ||
-          (data.renders && data.renders.length > 0)
-        ) {
-          setActiveCheckpoint(2);
+        // Initialize active checkpoint only on initial load so polling does not override user navigation
+        if (!hasInitializedCheckpoint.current) {
+          if (data.project.status === 'completed' || data.project.status === 'scenes_ready') {
+            setActiveCheckpoint(3);
+          } else if (
+            data.project.status === 'storyboard_ready' ||
+            data.project.status === 'rendering_scenes' ||
+            (data.renders && data.renders.length > 0)
+          ) {
+            setActiveCheckpoint(2);
+          }
+          hasInitializedCheckpoint.current = true;
         }
 
-        if (!selectedSceneId && data.scenes?.length > 0) {
-          setSelectedSceneId(data.scenes[0].id);
-        }
+        // Functional update to avoid stale closure overriding user's selected scene
+        setSelectedSceneId((prev) => {
+          if (prev && data.scenes?.some((s: SceneItem) => s.id === prev)) {
+            return prev;
+          }
+          return data.scenes?.[0]?.id || null;
+        });
       }
     } catch (err) {
       console.error('Error fetching project data:', err);
@@ -302,7 +310,7 @@ export default function ProjectStudioPage({
       id: scene.id,
       sceneKey: scene.scene_key,
       sceneType: scene.scene_type,
-      componentType: (render?.recipe_or_component as any) || (scene.scene_type === 'manim' ? 'manim_clip' : 'title_card'),
+      componentType: scene.scene_type === 'manim' ? 'manim_clip' : ((render?.recipe_or_component as any) || 'title_card'),
       params: render?.generated_code_or_params || {
         title: scene.visual_description.slice(0, 40),
         subtitle: scene.narration_text.slice(0, 80),
@@ -600,12 +608,13 @@ export default function ProjectStudioPage({
 
                     <div className="flex justify-center bg-black rounded-xl overflow-hidden max-h-[460px]">
                       <SingleScenePlayer
+                        key={selectedScene.id}
                         props={{
                           scene: {
                             id: selectedScene.id,
                             sceneKey: selectedScene.scene_key,
                             sceneType: selectedScene.scene_type,
-                            componentType: (selectedRender?.recipe_or_component as any) || 'title_card',
+                            componentType: selectedScene.scene_type === 'manim' ? 'manim_clip' : ((selectedRender?.recipe_or_component as any) || 'title_card'),
                             params: selectedRender?.generated_code_or_params || {
                               title: selectedScene.visual_description,
                             },
@@ -678,6 +687,26 @@ export default function ProjectStudioPage({
         {/* ========================================================================= */}
         {activeCheckpoint === 3 && (
           <div className="space-y-6">
+            {latestExport?.status === 'failed' && latestExport?.error_detail && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3 text-amber-400">
+                  <AlertCircle className="w-5 h-5 shrink-0" />
+                  <div>
+                    <span className="font-semibold text-sm block">Previous Export Failed</span>
+                    <span className="text-xs text-amber-300/80">{latestExport.error_detail}</span>
+                  </div>
+                </div>
+                <Button
+                  onClick={handleTriggerExport}
+                  disabled={isExporting}
+                  className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold px-4 py-2 rounded-lg flex items-center gap-1.5 shrink-0"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isExporting ? 'animate-spin' : ''}`} />
+                  <span>Retry Export</span>
+                </Button>
+              </div>
+            )}
+
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-xl font-bold text-white flex items-center gap-2">

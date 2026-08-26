@@ -1,7 +1,8 @@
 import React from 'react';
-import { Series, Audio, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { Series, Audio, useCurrentFrame, useVideoConfig } from 'remotion';
 import { MasterCompositionProps, SceneRenderItem } from '../types';
 import { defaultTheme } from '../theme/tokens';
+import { resolveMediaUrl } from '../utils/media-url';
 import { ScenePlayer } from './ScenePlayer';
 
 export const MasterComposition: React.FC<MasterCompositionProps> = ({
@@ -16,23 +17,7 @@ export const MasterComposition: React.FC<MasterCompositionProps> = ({
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  // Background music resolution
-  const hasValidMusic =
-    typeof backgroundMusicUrl === 'string' &&
-    backgroundMusicUrl.trim() !== '' &&
-    backgroundMusicUrl.trim() !== '/' &&
-    backgroundMusicUrl.trim() !== '#';
-
-  const rawMusicSrc = hasValidMusic
-    ? backgroundMusicUrl!.startsWith('http') || backgroundMusicUrl!.startsWith('data:')
-      ? backgroundMusicUrl!
-      : staticFile(backgroundMusicUrl!)
-    : null;
-
-  let musicSrc = rawMusicSrc;
-  if (rawMusicSrc && (rawMusicSrc.startsWith('http://localhost:9000') || rawMusicSrc.startsWith('http://127.0.0.1:9000'))) {
-    musicSrc = `/api/media?url=${encodeURIComponent(rawMusicSrc)}`;
-  }
+  const musicSrc = resolveMediaUrl(backgroundMusicUrl);
 
   return (
     <div

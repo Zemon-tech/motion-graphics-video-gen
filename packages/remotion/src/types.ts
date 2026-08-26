@@ -27,7 +27,56 @@ export type RemotionComponentType =
   | 'stat_counter'
   | 'bar_chart'
   | 'kinetic_text'
+  | 'split_comparison'
+  | 'code_window'
+  | 'progress_radial'
+  | 'feature_grid'
   | 'manim_clip';
+
+export interface SplitComparisonProps {
+  heading?: string;
+  leftTitle: string;
+  leftBadge?: string;
+  leftPoints: string[];
+  rightTitle: string;
+  rightBadge?: string;
+  rightPoints: string[];
+  theme?: Partial<RemotionTheme>;
+  aspectRatio?: AspectRatio;
+}
+
+export interface CodeWindowProps {
+  title?: string;
+  language?: string;
+  code: string;
+  highlightLines?: number[];
+  caption?: string;
+  theme?: Partial<RemotionTheme>;
+  aspectRatio?: AspectRatio;
+}
+
+export interface ProgressRadialProps {
+  label: string;
+  targetPercent: number;
+  subtext?: string;
+  metricPrefix?: string;
+  metricSuffix?: string;
+  theme?: Partial<RemotionTheme>;
+  aspectRatio?: AspectRatio;
+}
+
+export interface FeatureGridProps {
+  title?: string;
+  subtitle?: string;
+  items: Array<{
+    title: string;
+    description: string;
+    badge?: string;
+    icon?: string;
+  }>;
+  theme?: Partial<RemotionTheme>;
+  aspectRatio?: AspectRatio;
+}
 
 export interface SceneRenderItem {
   id: string;

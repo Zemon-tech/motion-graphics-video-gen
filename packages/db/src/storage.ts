@@ -57,32 +57,72 @@ export class StorageService {
     if (this.bucketChecked) return;
     try {
       await s3Client.send(new HeadBucketCommand({ Bucket: this.bucket }));
-      this.bucketChecked = true;
     } catch {
       try {
         await s3Client.send(new CreateBucketCommand({ Bucket: this.bucket }));
-        const publicPolicy = JSON.stringify({
-          Version: '2012-10-17',
-          Statement: [
-            {
-              Sid: 'PublicRead',
-              Effect: 'Allow',
-              Principal: '*',
-              Action: ['s3:GetObject'],
-              Resource: [`arn:aws:s3:::${this.bucket}/*`],
-            },
-          ],
-        });
-        await s3Client.send(
-          new PutBucketPolicyCommand({
-            Bucket: this.bucket,
-            Policy: publicPolicy,
-          })
-        ).catch(() => {});
-        this.bucketChecked = true;
       } catch {
-        // Already exists or permission handled
+        // Already exists
       }
+    }
+
+    try {
+      const publicPolicy = JSON.stringify({
+        Version: '2012-10-17',
+        Statement: [
+          {
+            Sid: 'PublicRead',
+            Effect: 'Allow',
+            Principal: '*',
+            Action: ['s3:GetObject'],
+            Resource: [`arn:aws:s3:::${this.bucket}/*`],
+          },
+        ],
+      });
+      await s3Client.send(
+        new PutBucketPolicyCommand({
+          Bucket: this.bucket,
+          Policy: publicPolicy,
+        })
+      );
+    } catch (err: any) {
+      console.warn(`Could not set public policy on bucket ${this.bucket}:`, err.message);
+    }
+
+    this.bucketChecked = true;
+  }
+
+  async getSignedDownloadUrl(keyOrUrl: string, expiresIn = 86400): Promise<string> {
+    if (!keyOrUrl) return '';
+    if (keyOrUrl.includes('X-Amz-Signature') || keyOrUrl.startsWith('data:')) {
+      return keyOrUrl;
+    }
+
+    let bucket = this.bucket;
+    let key = keyOrUrl;
+
+    if (keyOrUrl.startsWith('http')) {
+      try {
+        const parsed = new URL(keyOrUrl);
+        const pathParts = parsed.pathname.replace(/^\/+/, '').split('/');
+        if (pathParts.length >= 2) {
+          bucket = pathParts[0] || this.bucket;
+          key = pathParts.slice(1).join('/');
+        } else if (pathParts.length === 1 && pathParts[0]) {
+          key = pathParts[0];
+        }
+      } catch {
+        return keyOrUrl;
+      }
+    }
+
+    try {
+      const command = new GetObjectCommand({
+        Bucket: bucket,
+        Key: key,
+      });
+      return await getSignedUrl(s3Client, command, { expiresIn });
+    } catch {
+      return keyOrUrl;
     }
   }
 

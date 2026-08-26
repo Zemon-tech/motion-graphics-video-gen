@@ -3,7 +3,8 @@ import { callOpenRouterStructured, getOpenRouterApiKey, getOpenRouterModel } fro
 import { generateSpeechWithTimestamps, getElevenLabsApiKey, getElevenLabsVoiceId } from '../apps/web/lib/elevenlabs';
 import { manimClient, getManimWorkerUrl } from '../apps/web/lib/manim-client';
 
-import { renderMasterToMp4, defaultTheme } from '@workspace/remotion';
+import { defaultTheme } from '@workspace/remotion';
+import { renderMasterToMp4 } from '@workspace/remotion/renderer';
 
 loadEnv();
 

@@ -32,6 +32,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./renderer": "./src/renderer.ts",
     "./components/*": "./src/components/*.tsx",
     "./compositions/*": "./src/compositions/*.tsx",
     "./player": "./src/player.tsx",
