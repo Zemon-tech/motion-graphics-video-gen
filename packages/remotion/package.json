@@ -1,0 +1,39 @@
+{
+  "name": "@workspace/remotion",
+  "version": "0.0.1",
+  "type": "module",
+  "private": true,
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/bundler": "^4.0.280",
+    "@remotion/media-parser": "^4.0.280",
+    "@remotion/player": "^4.0.280",
+    "@remotion/renderer": "^4.0.280",
+    "@remotion/transitions": "^4.0.280",
+    "@workspace/ui": "*",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.34.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "remotion": "^4.0.280",
+    "tailwind-merge": "^3.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@workspace/typescript-config": "*",
+    "typescript": "^5"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./components/*": "./src/components/*.tsx",
+    "./compositions/*": "./src/compositions/*.tsx",
+    "./player": "./src/player.tsx",
+    "./theme": "./src/theme/tokens.ts"
+  }
+}
